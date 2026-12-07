@@ -27,11 +27,11 @@ class SmsReceiver : BroadcastReceiver() {
         for (m in matched) {
             val n = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("Interest received")
-                .setContentText("$m - marked as paid")
+                .setContentTitle("Interest received ✓")
+                .setContentText(m.text + " - marked as paid")
                 .setAutoCancel(true)
                 .build()
-            nm.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), n)
+            nm.notify(m.id, n)
         }
     }
 }

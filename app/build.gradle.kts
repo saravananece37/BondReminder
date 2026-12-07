@@ -20,8 +20,15 @@ android {
         applicationId = "com.bondreminder"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "4.1"
+        // always higher than the previously installed build, so Android updates in place
+        // and keeps your saved data (never uninstall; same package name + same debug.keystore)
+        versionCode = (System.currentTimeMillis() / 60000L).toInt()
+        versionName = "5.0"
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
