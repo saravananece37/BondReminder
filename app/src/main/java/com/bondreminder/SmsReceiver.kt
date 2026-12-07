@@ -27,7 +27,7 @@ class SmsReceiver : BroadcastReceiver() {
         for (m in matched) {
             val n = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("Interest received ✓")
+                .setContentTitle("Credit received ✓")
                 .setContentText(m.text + " - marked as paid")
                 .setAutoCancel(true)
                 .build()

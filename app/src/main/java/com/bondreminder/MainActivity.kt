@@ -27,6 +27,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -66,6 +67,9 @@ class MainActivity : AppCompatActivity() {
     private var monthlyView = false
     private val expandedMonths = HashSet<Int>()
     private var monthsInitDone = false
+
+    private var formPrin = JSONArray()
+    private lateinit var prinBox: LinearLayout
 
     private var pickedMillis = 0L
     private var pickedUntil = 0L
@@ -238,6 +242,8 @@ class MainActivity : AppCompatActivity() {
         etBroker.text.clear()
         etBroker.visibility = View.GONE
         etPrincipal.text.clear()
+        formPrin = JSONArray()
+        renderFormPrin()
         pickedMillis = 0L
         pickedUntil = 0L
         btnUntil.text = "No end date"
@@ -308,10 +314,9 @@ class MainActivity : AppCompatActivity() {
         val tools = LinearLayout(this)
         tools.orientation = LinearLayout.HORIZONTAL
         val bSms = styledButton("Check SMS", false, 12f)
-        val bPaste = styledButton("Paste SMS", false, 12f)
         val bBackup = styledButton("Backup", false, 12f)
         val bRestore = styledButton("Restore", false, 12f)
-        for (b in listOf(bSms, bPaste, bBackup, bRestore)) {
+        for (b in listOf(bSms, bBackup, bRestore)) {
             b.minWidth = 0
             b.minimumWidth = 0
             b.setPadding(dp(4), b.paddingTop, dp(4), b.paddingBottom)
@@ -356,6 +361,26 @@ class MainActivity : AppCompatActivity() {
         etPrincipal = styledEdit("Principal invested (₹, optional)",
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
         form.addGap(etPrincipal, 10)
+        form.addGap(label("Principal return dates (optional, can be several)", 13f, grey, false), 12)
+        prinBox = LinearLayout(this)
+        prinBox.orientation = LinearLayout.VERTICAL
+        form.addGap(prinBox, 2)
+        val btnAddPrin = styledButton("+  Add principal return date", false, 14f)
+        form.addGap(btnAddPrin, 6)
+        btnAddPrin.setOnClickListener {
+            val total = etPrincipal.text.toString().replace(",", "").toDoubleOrNull() ?: 0.0
+            var left = total
+            for (i in 0 until formPrin.length()) {
+                left -= formPrin.getJSONObject(i).optString("amt").replace(",", "").toDoubleOrNull() ?: 0.0
+            }
+            addInstallmentDialog(if (left > 0.004) trimNum(left) else "") { date, amt ->
+                val l = JSONArray()
+                for (i in 0 until formPrin.length()) l.put(formPrin.getJSONObject(i))
+                l.put(JSONObject().put("date", date).put("amt", amt).put("got", 0L))
+                formPrin = sortedPrin(l)
+                renderFormPrin()
+            }
+        }
         etAmount = styledEdit("Amount (₹)",
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
         form.addGap(etAmount, 10)
@@ -448,7 +473,6 @@ class MainActivity : AppCompatActivity() {
             updateAddButton()
         }
         bSms.setOnClickListener { checkSms() }
-        bPaste.setOnClickListener { pasteSmsDialog() }
         bBackup.setOnClickListener { shareBackup() }
         bRestore.setOnClickListener { restoreDialog() }
 
@@ -488,6 +512,15 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Type the broker name", Toast.LENGTH_SHORT).show()
             return
         }
+        val scheduled = (0 until formPrin.length()).sumOf {
+            formPrin.getJSONObject(it).optString("amt").replace(",", "").toDoubleOrNull() ?: 0.0
+        }
+        val principalNum = principal.replace(",", "").toDoubleOrNull() ?: 0.0
+        if (formPrin.length() > 0 && principalNum > 0 && scheduled > principalNum + 0.01) {
+            Toast.makeText(this, "Return dates add up to more than the principal", Toast.LENGTH_LONG).show()
+            return
+        }
+        val principalFinal = if (principal.isEmpty() && scheduled > 0) trimNum(scheduled) else principal
         val rep = repeatMonths[spRepeat.selectedItemPosition]
         val until = if (rep == 0) 0L else pickedUntil
         if (until > 0 && until < pickedMillis) {
@@ -509,7 +542,8 @@ class MainActivity : AppCompatActivity() {
                         .put("note", note)
                         .put("amount", amount)
                         .put("broker", broker)
-                        .put("principal", principal)
+                        .put("principal", principalFinal)
+                        .put("prin", formPrin)
                         .put("anchor", pickedMillis)
                         .put("repeat", rep)
                         .put("until", until)
@@ -528,7 +562,8 @@ class MainActivity : AppCompatActivity() {
                 .put("note", note)
                 .put("amount", amount)
                 .put("broker", broker)
-                .put("principal", principal)
+                .put("principal", principalFinal)
+                .put("prin", formPrin)
                 .put("anchor", pickedMillis)
                 .put("repeat", rep)
                 .put("until", until)
@@ -550,6 +585,8 @@ class MainActivity : AppCompatActivity() {
         etNote.setText(o.optString("note"))
         etAmount.setText(o.optString("amount"))
         etPrincipal.setText(Store.principalOf(o))
+        formPrin = JSONArray(Store.prinList(o).toString())
+        renderFormPrin()
         val b = Store.brokerOf(o)
         val pi = brokerPresets.indexOf(b)
         when {
@@ -629,68 +666,177 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun principalDialog(o: JSONObject) {
-        var pickedDate = Store.startOfDay(System.currentTimeMillis()) + 12L * 3600000L
-        val fmt = SimpleDateFormat("dd-MM-yyyy", Locale.US)
+    private fun trimNum(v: Double): String =
+        if (Math.abs(v - Math.round(v)) < 0.005) Math.round(v).toString()
+        else String.format(Locale.US, "%.2f", v)
 
+    private fun sortedPrin(l: JSONArray): JSONArray {
+        val items = (0 until l.length()).map { l.getJSONObject(it) }.sortedBy { it.optLong("date") }
+        val fresh = JSONArray()
+        for (e in items) fresh.put(e)
+        return fresh
+    }
+
+    private fun renderFormPrin() {
+        prinBox.removeAllViews()
+        val fmt = SimpleDateFormat("dd-MM-yyyy", Locale.US)
+        for (i in 0 until formPrin.length()) {
+            val e = formPrin.getJSONObject(i)
+            val got = e.optLong("got", 0L) > 0L
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            val txt = fmt.format(e.optLong("date")) + "   " + moneyText(e.optString("amt")) +
+                (if (got) "   ✓ received" else "")
+            row.addView(label(txt, 14f, dark, false), LinearLayout.LayoutParams(0, WRAP, 1f))
+            if (!got) {
+                val x = actionLabel("✕", red) {
+                    val l = JSONArray()
+                    for (k in 0 until formPrin.length()) if (k != i) l.put(formPrin.getJSONObject(k))
+                    formPrin = l
+                    renderFormPrin()
+                }
+                row.addView(x)
+            }
+            prinBox.addGap(row, 4)
+        }
+    }
+
+    // asks for a return date (any date, it is a plan) and an amount
+    private fun addInstallmentDialog(prefill: String, onAdd: (Long, String) -> Unit) {
+        var pickedDate = 0L
+        val fmt = SimpleDateFormat("dd-MM-yyyy", Locale.US)
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
         box.setPadding(dp(20), dp(8), dp(20), dp(0))
-        val etAmt = styledEdit("Principal returned (₹)",
+        val etAmt = styledEdit("Amount to be returned (₹)",
             InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
-        etAmt.setText(Store.principalOf(o))
+        etAmt.setText(prefill)
         box.addGap(etAmt, 8)
-        val bDate = styledButton("Date: " + fmt.format(pickedDate), false, 14f)
+        val bDate = styledButton("Pick return date", false, 14f)
         box.addGap(bDate, 10)
-        box.addGap(
-            label("Interest reminders after this date will stop for this credit.", 12f, grey, false), 10
-        )
         bDate.setOnClickListener {
             val c = Calendar.getInstance()
-            c.timeInMillis = pickedDate
-            val dlg = DatePickerDialog(this, { _, y, m, d ->
+            if (pickedDate != 0L) c.timeInMillis = pickedDate
+            DatePickerDialog(this, { _, y, m, d ->
                 val cal = Calendar.getInstance()
-                cal.set(y, m, d, 12, 0, 0)
+                cal.set(y, m, d, 9, 0, 0)
                 cal.set(Calendar.MILLISECOND, 0)
                 pickedDate = cal.timeInMillis
                 bDate.text = "Date: " + fmt.format(pickedDate)
-            }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH))
-            dlg.datePicker.maxDate = System.currentTimeMillis()   // not a future date
-            dlg.show()
+            }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
         }
         AlertDialog.Builder(this)
-            .setTitle("Principal returned - " + o.optString("person"))
+            .setTitle("Principal return date")
             .setView(box)
-            .setPositiveButton("Save") { _, _ ->
+            .setPositiveButton("Add") { _, _ ->
                 val amt = etAmt.text.toString().replace(",", "").trim()
-                if ((amt.toDoubleOrNull() ?: 0.0) <= 0.0) {
-                    Toast.makeText(this, "Enter the principal amount returned", Toast.LENGTH_LONG).show()
-                } else if (pickedDate > System.currentTimeMillis() + DAY) {
-                    Toast.makeText(this, "Date cannot be in the future", Toast.LENGTH_LONG).show()
-                } else {
-                    Store.update(this, o.getInt("id")) { item ->
-                        item.put("prinDate", pickedDate)
-                        item.put("prinAmt", amt)
-                    }
-                    showList()
-                }
+                if ((amt.toDoubleOrNull() ?: 0.0) <= 0.0 || pickedDate == 0L) {
+                    Toast.makeText(this, "Enter amount and pick a date", Toast.LENGTH_LONG).show()
+                } else onAdd(pickedDate, amt)
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun confirmReopen(o: JSONObject) {
-        AlertDialog.Builder(this)
-            .setTitle("Undo principal returned?")
-            .setMessage(o.optString("person") + " will become active again and reminders restart.")
-            .setPositiveButton("Undo") { _, _ ->
-                Store.update(this, o.getInt("id")) { item ->
-                    item.remove("prinDate")
-                    item.remove("prinAmt")
-                }
-                showList()
+    // card button: shows every return date; tap one to mark received / undo / delete
+    private fun principalDialog(id: Int) {
+        val o = Store.find(this, id) ?: return
+        val list = Store.prinList(o)
+        val now = System.currentTimeMillis()
+        val fmt = SimpleDateFormat("dd MMM yyyy", Locale.US)
+        val purple = Color.parseColor("#6D28D9")
+
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(8), dp(20), dp(0))
+        val invested = Store.principalNum(o)
+        if (invested > 0) box.addView(label("Principal invested: " + money(invested), 14f, dark, true))
+        box.addView(label("Returned so far: " + money(Store.prinAmtOf(o)), 14f, green, true))
+        val pending = Store.prinScheduled(o) - Store.prinAmtOf(o)
+        if (pending > 0.004) box.addView(label("Still to come: " + money(pending), 14f, purple, true))
+        if (list.length() == 0) {
+            box.addGap(label("No return dates yet. Tap 'Add return date'.", 13f, grey, false), 10)
+        }
+        var dlg: AlertDialog? = null
+        for (i in 0 until list.length()) {
+            val e = list.getJSONObject(i)
+            val got = e.optLong("got", 0L)
+            val date = e.optLong("date")
+            val status = when {
+                got > 0 -> "✓ received " + SimpleDateFormat("dd MMM", Locale.US).format(got)
+                date > Store.endOfDay(now) -> "upcoming"
+                else -> "not received"
             }
-            .setNegativeButton("Cancel", null)
+            val color = when {
+                got > 0 -> green
+                date > Store.endOfDay(now) -> navy
+                else -> red
+            }
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.setPadding(0, dp(10), 0, dp(10))
+            row.addView(
+                label(fmt.format(date) + "   " + moneyText(e.optString("amt")), 14f, dark, false),
+                LinearLayout.LayoutParams(0, WRAP, 1f)
+            )
+            row.addView(label(status, 13f, color, true))
+            row.setOnClickListener {
+                dlg?.dismiss()
+                installmentActions(id, i)
+            }
+            box.addGap(row, 2)
+        }
+        val scrollBox = ScrollView(this)
+        scrollBox.addView(box)
+        val built = AlertDialog.Builder(this)
+            .setTitle("Principal - " + o.optString("person"))
+            .setView(scrollBox)
+            .setPositiveButton("Add return date") { _, _ ->
+                val left = Store.principalNum(o) - Store.prinScheduled(o)
+                addInstallmentDialog(if (left > 0.004) trimNum(left) else "") { date, amt ->
+                    Store.update(this, id) { item -> Store.addPrin(item, date, amt) }
+                    showList()
+                    principalDialog(id)
+                }
+            }
+            .setNegativeButton("Close", null)
+            .create()
+        dlg = built
+        built.show()
+    }
+
+    private fun installmentActions(id: Int, idx: Int) {
+        val o = Store.find(this, id) ?: return
+        val e = Store.prinList(o).optJSONObject(idx) ?: return
+        val got = e.optLong("got", 0L)
+        val date = e.optLong("date")
+        val opts = arrayOf(if (got > 0) "Undo received" else "Mark received", "Delete this return date")
+        AlertDialog.Builder(this)
+            .setTitle(moneyText(e.optString("amt")) + " - " +
+                SimpleDateFormat("dd MMM yyyy", Locale.US).format(date))
+            .setItems(opts) { _, which ->
+                if (which == 0) {
+                    if (got <= 0 && !Store.canMarkPaid(date, System.currentTimeMillis())) {
+                        Toast.makeText(this, "Not due yet - mark it on or after the return date", Toast.LENGTH_LONG).show()
+                    } else {
+                        Store.update(this, id) { item ->
+                            val x = Store.prinList(item).getJSONObject(idx)
+                            x.put("got", if (got > 0) 0L else System.currentTimeMillis())
+                            item.put("lastMatch",
+                                if (got > 0) item.optString("lastMatch")
+                                else "Principal marked manually on " +
+                                    SimpleDateFormat("dd MMM", Locale.US).format(System.currentTimeMillis()))
+                        }
+                        showList()
+                    }
+                } else {
+                    Store.update(this, id) { item -> Store.removePrin(item, idx) }
+                    showList()
+                }
+                principalDialog(id)
+            }
+            .setNegativeButton("Cancel") { _, _ -> principalDialog(id) }
             .show()
     }
 
@@ -739,9 +885,7 @@ class MainActivity : AppCompatActivity() {
                     "1. Tap 'Open app settings'\n" +
                     "2. Tap the three dots (top right) > Allow restricted settings\n" +
                     "3. Permissions > SMS > Allow\n\n" +
-                    "If the three dots are missing on your phone, tap 'Paste SMS' instead: " +
-                    "copy the bank SMS from your messages app and paste it here. " +
-                    "It is matched the same way."
+                    "Then tap 'Check SMS' again."
             )
             .setPositiveButton("Open app settings") { _, _ ->
                 startActivity(
@@ -749,11 +893,12 @@ class MainActivity : AppCompatActivity() {
                         .setData(Uri.parse("package:" + packageName))
                 )
             }
-            .setNeutralButton("Paste SMS") { _, _ -> pasteSmsDialog() }
             .setNegativeButton("Close", null)
             .show()
     }
 
+    // Looks at bank credit SMS of the last 45 days. A credit is marked received only when
+    // the SMS amount is exactly the credit amount and the SMS date is near its due date.
     private fun scanSms() {
         val found: List<Store.Match> = try {
             Store.scanInbox(this, 45)
@@ -761,41 +906,16 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Could not read SMS: " + e.message, Toast.LENGTH_LONG).show()
             return
         }
-        Toast.makeText(
-            this,
-            if (found.isEmpty()) "No matching bank credits found"
-            else "${found.size} credit(s) marked as received from SMS",
-            Toast.LENGTH_LONG
-        ).show()
+        if (found.isEmpty()) {
+            Toast.makeText(this, "No matching bank credits found in the last 45 days", Toast.LENGTH_LONG).show()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("${found.size} credit(s) marked received")
+                .setMessage(found.joinToString("\n") { "• " + it.text })
+                .setPositiveButton("OK", null)
+                .show()
+        }
         showList()
-    }
-
-    // works without any SMS permission: paste one or more bank SMS texts
-    private fun pasteSmsDialog() {
-        val et = EditText(this)
-        et.hint = "Paste bank SMS here (separate several with a blank line)"
-        et.minLines = 6
-        et.gravity = Gravity.TOP
-        et.setPadding(dp(14), dp(12), dp(14), dp(12))
-        AlertDialog.Builder(this)
-            .setTitle("Match pasted SMS")
-            .setView(et)
-            .setPositiveButton("Match") { _, _ ->
-                val parts = et.text.toString().trim().split(Regex("\\n\\s*\\n")).filter { it.isNotBlank() }
-                var n = 0
-                for (part in parts) {
-                    n += Store.applySms(this, "PASTED", part, System.currentTimeMillis(), true).size
-                }
-                Toast.makeText(
-                    this,
-                    if (n == 0) "No matching credit found for that text"
-                    else "$n credit(s) marked as received",
-                    Toast.LENGTH_LONG
-                ).show()
-                showList()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     // ---------- backup ----------
@@ -933,14 +1053,23 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val rows = items.map { Pair(it, Store.currentDue(it, startToday - 30L * DAY)) }
-        val upcoming = rows.filter { it.second > 0 }.sortedBy { it.second }
-        val done = rows.filter { it.second <= 0 }.sortedByDescending { Store.anchorOf(it.first) }
+        // interest due (or -1) and next unreceived principal date (or -1) for each credit
+        val rows = items.map {
+            Triple(it, Store.currentDue(it, startToday - 30L * DAY), Store.nextPrinDate(it))
+        }
+        fun key(r: Triple<JSONObject, Long, Long>): Long {
+            val a = if (r.second > 0) r.second else Long.MAX_VALUE
+            val b = if (r.third > 0) r.third else Long.MAX_VALUE
+            return Math.min(a, b)
+        }
+        val upcoming = rows.filter { it.second > 0 || it.third > 0 }.sortedBy { key(it) }
+        val done = rows.filter { it.second <= 0 && it.third <= 0 }
+            .sortedByDescending { Store.anchorOf(it.first) }
 
-        for (row in upcoming) addCard(row.first, row.second, startToday)
+        for (row in upcoming) addCard(row.first, row.second, row.third, startToday)
         if (done.isNotEmpty()) {
             listBox.addGap(label("Completed", 15f, grey, true), 16)
-            for (row in done) addCard(row.first, -1L, startToday)
+            for (row in done) addCard(row.first, -1L, -1L, startToday)
         }
     }
 
@@ -972,10 +1101,13 @@ class MainActivity : AppCompatActivity() {
                 else o.optString("amount").replace(",", "").toDoubleOrNull() ?: 0.0
                 months.getOrPut(monthKey(t)) { ArrayList() }.add(MonthRow(o, t, 0, paid, amt))
             }
-            val pd = Store.prinDateOf(o)
-            if (pd > 0) {
-                months.getOrPut(monthKey(pd)) { ArrayList() }
-                    .add(MonthRow(o, pd, 1, true, Store.prinAmtOf(o)))
+            val pl = Store.prinList(o)
+            for (k in 0 until pl.length()) {
+                val e = pl.getJSONObject(k)
+                val got = e.optLong("got", 0L)
+                val amt = e.optString("amt").replace(",", "").toDoubleOrNull() ?: 0.0
+                val at = if (got > 0) got else e.optLong("date")
+                months.getOrPut(monthKey(at)) { ArrayList() }.add(MonthRow(o, at, 1, got > 0, amt))
             }
         }
         val upcoming = months.keys.filter { it >= curKey && it < curKey + 12 }.sorted()
@@ -1006,7 +1138,8 @@ class MainActivity : AppCompatActivity() {
         val got = interest.filter { it.paid }.sumOf { it.amt }
         val total = interest.sumOf { it.amt }
         val pending = total - got
-        val prin = rows.filter { it.kind == 1 }.sumOf { it.amt }
+        val prin = rows.filter { it.kind == 1 && it.paid }.sumOf { it.amt }
+        val prinDue = rows.filter { it.kind == 1 && !it.paid }.sumOf { it.amt }
 
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL
@@ -1024,6 +1157,7 @@ class MainActivity : AppCompatActivity() {
         if (pending > 0.004) sub += "  •  Pending " + money(pending)
         left.addView(label(sub, 12f, grey, false))
         if (prin > 0) left.addView(label("Principal returned " + money(prin), 12f, Color.parseColor("#6D28D9"), false))
+        if (prinDue > 0) left.addView(label("Principal to come " + money(prinDue), 12f, Color.parseColor("#6D28D9"), false))
         head.addView(left, LinearLayout.LayoutParams(0, WRAP, 1f))
         head.addView(label(money(total), 17f, green, true))
         val arrow = label(if (open) "  ▾" else "  ▸", 16f, navy, true)
@@ -1059,7 +1193,9 @@ class MainActivity : AppCompatActivity() {
                 right.gravity = Gravity.END
                 right.addView(label(money(r.amt), 14f, if (r.kind == 1) Color.parseColor("#6D28D9") else green, true))
                 val st: TextView = when {
-                    r.kind == 1 -> chip("Principal returned", Color.parseColor("#6D28D9"), Color.parseColor("#EFE9FD"))
+                    r.kind == 1 && r.paid -> chip("Principal returned", Color.parseColor("#6D28D9"), Color.parseColor("#EFE9FD"))
+                    r.kind == 1 && r.t > today -> chip("Principal upcoming", navy, Color.parseColor("#E6F0FA"))
+                    r.kind == 1 -> chip("Principal not received", red, Color.parseColor("#FDE8E8"))
                     r.paid -> chip("Received", green, Color.parseColor("#E3F4E5"))
                     r.t > today -> chip("Upcoming", navy, Color.parseColor("#E6F0FA"))
                     else -> chip("Not received", red, Color.parseColor("#FDE8E8"))
@@ -1068,6 +1204,9 @@ class MainActivity : AppCompatActivity() {
                 line.addView(right)
                 card.addView(line, LinearLayout.LayoutParams(MATCH, WRAP))
 
+                if (r.kind == 1) {
+                    line.setOnClickListener { principalDialog(r.o.getInt("id")) }
+                }
                 if (r.kind == 0) {
                     line.setOnClickListener {
                         when {
@@ -1081,7 +1220,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            card.addGap(label("Tap a row to mark it received, or undo.", 11f, grey, false), 8)
+            card.addGap(label("Tap a row to mark it received, or undo (principal rows open the principal list).", 11f, grey, false), 8)
         }
         listBox.addGap(card, 10)
     }
@@ -1094,9 +1233,9 @@ class MainActivity : AppCompatActivity() {
         return t
     }
 
-    private fun addCard(o: JSONObject, due: Long, startToday: Long) {
+    private fun addCard(o: JSONObject, due: Long, prinNext: Long, startToday: Long) {
         val fmt = SimpleDateFormat("EEE, dd MMM yyyy", Locale.US)
-        val dateMillis = if (due > 0) due else Store.anchorOf(o)
+        val dateMillis = if (due > 0) due else if (prinNext > 0) prinNext else Store.anchorOf(o)
         val person = o.optString("person")
         val note = o.optString("note")
         val last = o.optString("lastMatch")
@@ -1136,9 +1275,13 @@ class MainActivity : AppCompatActivity() {
             val endText = SimpleDateFormat("dd MMM yyyy", Locale.US).format(untilMs)
             mid.addView(label("Till $endText", 12f, grey, false))
         }
-        if (prinDate > 0) {
-            val pt = "Principal " + money(Store.prinAmtOf(o)) + " returned on " +
-                SimpleDateFormat("dd MMM yyyy", Locale.US).format(prinDate)
+        val invested = Store.principalNum(o)
+        val prinGot = Store.prinAmtOf(o)
+        if (Store.prinList(o).length() > 0 || invested > 0) {
+            var pt = "Principal " + (if (invested > 0) money(invested) else "") +
+                "  •  returned " + money(prinGot)
+            val left = Store.prinScheduled(o) - prinGot
+            if (left > 0.004) pt += "  •  to come " + money(left)
             mid.addView(label(pt, 12f, Color.parseColor("#6D28D9"), true))
         }
         val got = Store.receivedTotal(o)
@@ -1164,8 +1307,23 @@ class MainActivity : AppCompatActivity() {
             }
         } else if (prinDate > 0) {
             chip("Principal returned", Color.parseColor("#6D28D9"), Color.parseColor("#EFE9FD"))
+        } else if (prinNext > 0) {
+            chip("Interest received", green, Color.parseColor("#E3F4E5"))
         } else chip("Received", green, Color.parseColor("#E3F4E5"))
         chips.addView(statusChip)
+
+        if (prinNext > 0) {
+            val d = Math.floorDiv(prinNext - startToday, DAY).toInt()
+            val txt = when {
+                d < 0 -> "Principal overdue " + (-d) + "d"
+                d == 0 -> "Principal due today"
+                else -> "Principal in $d days"
+            }
+            val pc = chip(txt, Color.parseColor("#6D28D9"), Color.parseColor("#EFE9FD"))
+            val pcLp = LinearLayout.LayoutParams(WRAP, WRAP)
+            pcLp.marginStart = dp(8)
+            chips.addView(pc, pcLp)
+        }
 
         if (rep > 0) {
             val rc = chip("↻ " + repeatShort[rep], Color.parseColor("#6D28D9"), Color.parseColor("#EFE9FD"))
@@ -1190,16 +1348,14 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } else {
-            actionLabel("Undo", navy) {
+            actionLabel(if (Store.lastPaid(o) > 0) "Undo interest" else "", navy) {
                 val t = Store.lastPaid(o)
                 if (t > 0) confirmUndoPaid(o, t)
             }
         }
         actions.addView(first, LinearLayout.LayoutParams(0, WRAP, 1f))
-        val prinAction = if (prinDate > 0) {
-            actionLabel("Undo principal", navy) { confirmReopen(o) }
-        } else {
-            actionLabel("Principal returned", Color.parseColor("#6D28D9")) { principalDialog(o) }
+        val prinAction = actionLabel("Principal", Color.parseColor("#6D28D9")) {
+            principalDialog(o.getInt("id"))
         }
         actions.addView(prinAction, LinearLayout.LayoutParams(0, WRAP, 1f))
         card.addGap(actions, 4)

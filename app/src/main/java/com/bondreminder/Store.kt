@@ -116,10 +116,105 @@ object Store {
 
     fun principalOf(o: JSONObject): String = o.optString("principal", "")
 
-    fun prinDateOf(o: JSONObject): Long = o.optLong("prinDate", 0L)
+    // ---- principal return schedule: "prin" = [{date, amt, got}], got = 0 until received ----
 
-    fun prinAmtOf(o: JSONObject): Double =
-        o.optString("prinAmt", "").replace(",", "").toDoubleOrNull() ?: 0.0
+    fun prinList(o: JSONObject): JSONArray = o.optJSONArray("prin") ?: JSONArray()
+
+    private fun numOf(raw: String): Double = raw.replace(",", "").toDoubleOrNull() ?: 0.0
+
+    fun principalNum(o: JSONObject): Double = numOf(principalOf(o))
+
+    fun prinScheduled(o: JSONObject): Double {
+        val l = prinList(o)
+        var sum = 0.0
+        for (i in 0 until l.length()) sum += numOf(l.getJSONObject(i).optString("amt"))
+        return sum
+    }
+
+    // total principal received so far
+    fun prinAmtOf(o: JSONObject): Double {
+        val l = prinList(o)
+        var sum = 0.0
+        for (i in 0 until l.length()) {
+            val e = l.getJSONObject(i)
+            if (e.optLong("got", 0L) > 0L) sum += numOf(e.optString("amt"))
+        }
+        return sum
+    }
+
+    // date the last instalment came in, once ALL instalments are received; else 0
+    fun prinDateOf(o: JSONObject): Long {
+        val l = prinList(o)
+        if (l.length() == 0) return 0L
+        var last = 0L
+        for (i in 0 until l.length()) {
+            val g = l.getJSONObject(i).optLong("got", 0L)
+            if (g <= 0L) return 0L
+            if (g > last) last = g
+        }
+        return last
+    }
+
+    // date of the earliest instalment not yet received; -1 if none
+    fun nextPrinDate(o: JSONObject): Long {
+        val l = prinList(o)
+        var best = -1L
+        for (i in 0 until l.length()) {
+            val e = l.getJSONObject(i)
+            if (e.optLong("got", 0L) > 0L) continue
+            val d = e.optLong("date", 0L)
+            if (best < 0L || d < best) best = d
+        }
+        return best
+    }
+
+    // indexes of unreceived instalments dated on/before "upTo"
+    fun duePrin(o: JSONObject, upTo: Long): List<Int> {
+        val l = prinList(o)
+        val out = ArrayList<Int>()
+        for (i in 0 until l.length()) {
+            val e = l.getJSONObject(i)
+            if (e.optLong("got", 0L) <= 0L && e.optLong("date", 0L) <= upTo) out.add(i)
+        }
+        return out
+    }
+
+    fun addPrin(o: JSONObject, date: Long, amt: String) {
+        val l = prinList(o)
+        val items = ArrayList<JSONObject>()
+        for (i in 0 until l.length()) items.add(l.getJSONObject(i))
+        items.add(JSONObject().put("date", date).put("amt", amt).put("got", 0L))
+        items.sortBy { it.optLong("date") }
+        val fresh = JSONArray()
+        for (e in items) fresh.put(e)
+        o.put("prin", fresh)
+    }
+
+    fun removePrin(o: JSONObject, idx: Int) {
+        val l = prinList(o)
+        val fresh = JSONArray()
+        for (i in 0 until l.length()) if (i != idx) fresh.put(l.getJSONObject(i))
+        o.put("prin", fresh)
+    }
+
+    // older builds stored one principal return as prinDate/prinAmt; convert it
+    fun migrate(ctx: Context) {
+        val arr = load(ctx)
+        var changed = false
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val pd = o.optLong("prinDate", 0L)
+            if (pd > 0L && !o.has("prin")) {
+                val l = JSONArray()
+                l.put(JSONObject().put("date", pd).put("amt", o.optString("prinAmt")).put("got", pd))
+                o.put("prin", l)
+                o.remove("prinDate")
+                o.remove("prinAmt")
+                changed = true
+            }
+        }
+        if (changed) save(ctx, arr)
+    }
 
     // last day on which interest can still fall due (bond end or principal returned); 0 = no end
     fun endOf(o: JSONObject): Long {
@@ -216,25 +311,33 @@ object Store {
         return if (list.isEmpty()) -1L else list[0]
     }
 
-    // next unpaid occurrence whose 8 PM alarm is still in the future: (occurrence, alarm time)
-    fun nextAlarm(o: JSONObject, now: Long): Pair<Long, Long>? {
-        val rep = repeatOf(o)
-        val end = endOf(o)
-        var n = 0
-        while (n < 5000) {
-            val t = if (rep == 0) anchorOf(o) else occurrence(o, n)
-            if (end > 0L && t > end) return null
-            if (!isPaid(o, t)) {
-                val a = alarmTimeFor(t)
-                if (a > now) return Pair(t, a)
-            }
-            if (rep == 0) return null
-            n++
-        }
-        return null
+    // 8 PM today if still ahead, otherwise 8 PM tomorrow
+    fun next8pm(now: Long): Long {
+        val today = alarmTimeFor(now)
+        if (today > now) return today
+        val c = Calendar.getInstance()
+        c.timeInMillis = today
+        c.add(Calendar.DAY_OF_MONTH, 1)
+        return c.timeInMillis
     }
 
-    // first unpaid occurrence strictly after "after"; -1 if none
+    // Next alarm time for this credit. Anything due today or overdue keeps reminding
+    // every evening at 8 PM until it is marked received. Overdue interest older than
+    // 30 days is not nagged (it is no longer shown in the list either).
+    fun nextAlarmTime(o: JSONObject, now: Long): Long {
+        val from = startOfDay(now) - 30 * DAY
+        val todayEnd = endOfDay(now)
+        var best = -1L
+        fun consider(t: Long) {
+            if (t <= 0L) return
+            val a = if (t <= todayEnd) next8pm(now) else alarmTimeFor(t)
+            if (best < 0L || a < best) best = a
+        }
+        consider(currentDue(o, from))
+        consider(nextPrinDate(o))
+        return best
+    }
+
     fun nextDue(o: JSONObject, after: Long): Long {
         val rep = repeatOf(o)
         if (rep == 0) {
@@ -306,32 +409,25 @@ object Store {
         }
     }
 
-    // Sets one alarm for the next unpaid credit, at 8 PM on its due date.
+    // Sets one alarm per credit (8 PM on the due date, then every evening while unreceived).
     fun schedule(ctx: Context, o: JSONObject, fireNowIfToday: Boolean) {
         val now = System.currentTimeMillis()
         val id = o.getInt("id")
-        val na = nextAlarm(o, now)
-        var trigger = na?.second ?: -1L
-        var due = na?.first ?: 0L
+        var trigger = nextAlarmTime(o, now)
         if (fireNowIfToday) {
             // credit added today after 8 PM: remind straight away
             val anchor = anchorOf(o)
             val end = endOf(o)
             if (sameDay(anchor, now) && alarmTimeFor(anchor) <= now && !isPaid(o, anchor) &&
                 (end <= 0L || anchor <= end)
-            ) {
-                trigger = now + 2000
-                due = anchor
-            }
+            ) trigger = now + 2000
         }
         if (trigger < 0) {
             cancelAlarm(ctx, id)
             return
         }
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(ctx, ReminderReceiver::class.java)
-            .putExtra("id", id)
-            .putExtra("due", due)
+        val intent = Intent(ctx, ReminderReceiver::class.java).putExtra("id", id)
         val pi = PendingIntent.getBroadcast(
             ctx, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -339,6 +435,7 @@ object Store {
     }
 
     fun rescheduleAll(ctx: Context) {
+        migrate(ctx)
         val arr = load(ctx)
         for (i in 0 until arr.length()) schedule(ctx, arr.getJSONObject(i), false)
     }
@@ -374,26 +471,9 @@ object Store {
         return -1L
     }
 
-    // pasted SMS has no reliable date, so look at unpaid credits from the last 60 days
-    private fun matchLenient(o: JSONObject, d: Long): Long {
-        val list = occurrencesBetween(o, d - 60 * DAY, d + 3 * DAY)
-        var best = -1L
-        var gap = Long.MAX_VALUE
-        for (t in list) {
-            if (isPaid(o, t)) continue
-            val g = Math.abs(d - t)
-            if (g < gap) {
-                best = t
-                gap = g
-            }
-        }
-        return best
-    }
-
-    // Marks the credit matching this SMS as received. Returns what it marked (0 or 1 item).
-    fun applySms(
-        ctx: Context, sender: String, body: String, smsDate: Long, lenient: Boolean = false
-    ): List<Match> {
+    // Marks the credit (interest or principal instalment) that matches this SMS
+    // by exact amount and date window. Returns what it marked (0 or 1 item).
+    fun applySms(ctx: Context, sender: String, body: String, smsDate: Long): List<Match> {
         if (!sender.any { it.isLetter() }) return emptyList()   // bank alerts come from names like AX-HDFCBK
         val lower = body.lowercase()
         val isCredit = lower.contains("credited") || lower.contains("deposited") ||
@@ -409,33 +489,51 @@ object Store {
         val arr = load(ctx)
         var best: JSONObject? = null
         var bestT = -1L
+        var bestIdx = -1          // -1 = interest, otherwise instalment index
         var bestGap = Long.MAX_VALUE
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            val amt = o.optString("amount").replace(",", "").toDoubleOrNull() ?: continue
-            if (amounts.none { Math.abs(it - amt) < 0.01 }) continue
-            val t = if (lenient) matchLenient(o, smsDate) else matchOccurrence(o, smsDate)
-            if (t < 0) continue
-            val gap = Math.abs(smsDate - t)
-            if (gap < bestGap) {
-                best = o
-                bestT = t
-                bestGap = gap
+            val amt = numOf(o.optString("amount"))
+            if (amt > 0 && amounts.any { Math.abs(it - amt) < 0.01 }) {
+                val t = matchOccurrence(o, smsDate)
+                if (t >= 0) {
+                    val gap = Math.abs(smsDate - t)
+                    if (gap < bestGap) {
+                        best = o; bestT = t; bestIdx = -1; bestGap = gap
+                    }
+                }
+            }
+            val l = prinList(o)
+            for (k in 0 until l.length()) {
+                val e = l.getJSONObject(k)
+                if (e.optLong("got", 0L) > 0L) continue
+                val pa = numOf(e.optString("amt"))
+                if (pa <= 0 || amounts.none { Math.abs(it - pa) < 0.01 }) continue
+                val t = e.optLong("date", 0L)
+                if (smsDate < t - 3 * DAY || smsDate > t + 15 * DAY) continue
+                val gap = Math.abs(smsDate - t)
+                if (gap < bestGap) {
+                    best = o; bestT = t; bestIdx = k; bestGap = gap
+                }
             }
         }
         val hit = best ?: return emptyList()
-        markPaid(hit, bestT)
         val df = SimpleDateFormat("dd MMM", Locale.US)
-        hit.put(
-            "lastMatch",
-            if (lenient) "Pasted SMS on " + df.format(System.currentTimeMillis())
-            else "SMS from " + sender + " on " + df.format(smsDate)
-        )
+        val how = "SMS from " + sender + " on " + df.format(smsDate)
+        val text: String
+        if (bestIdx < 0) {
+            markPaid(hit, bestT)
+            hit.put("lastMatch", how)
+            text = "Interest ₹" + hit.optString("amount") + " from " + hit.optString("person")
+        } else {
+            val e = prinList(hit).getJSONObject(bestIdx)
+            e.put("got", smsDate)
+            hit.put("lastMatch", how)
+            text = "Principal ₹" + e.optString("amt") + " from " + hit.optString("person")
+        }
         save(ctx, arr)
         schedule(ctx, hit, false)
-        return listOf(
-            Match(hit.getInt("id"), bestT, "₹" + hit.optString("amount") + " from " + hit.optString("person"))
-        )
+        return listOf(Match(hit.getInt("id"), bestT, text))
     }
 
     fun hasSmsPermission(ctx: Context): Boolean =
