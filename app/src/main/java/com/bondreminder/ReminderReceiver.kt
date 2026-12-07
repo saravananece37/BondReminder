@@ -10,14 +10,16 @@ import androidx.core.app.NotificationCompat
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getIntExtra("id", 0)
+        val item = Store.find(context, id) ?: return
+
         val channelId = "bond_reminders"
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
             NotificationChannel(channelId, "Bond reminders", NotificationManager.IMPORTANCE_HIGH)
         )
-        val id = intent.getIntExtra("id", 0)
-        val person = intent.getStringExtra("person") ?: ""
-        val amount = intent.getStringExtra("amount") ?: ""
+        val person = item.optString("person")
+        val amount = item.optString("amount")
         val open = PendingIntent.getActivity(
             context, id, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
@@ -29,5 +31,8 @@ class ReminderReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .build()
         nm.notify(id, n)
+
+        // set up the next occurrence for repeating reminders
+        Store.schedule(context, item, false)
     }
 }

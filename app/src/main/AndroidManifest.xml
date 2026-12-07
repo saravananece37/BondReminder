@@ -6,7 +6,9 @@
 
     <application
         android:allowBackup="true"
-        android:label="Bond Reminder"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="Interest Diary"
         android:theme="@style/Theme.BondReminder">
 
         <activity
