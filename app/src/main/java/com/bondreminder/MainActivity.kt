@@ -35,19 +35,7 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.TreeMap
 
-class MainActivity : AppCompatActivity() {
-
-    private val navyDark = Color.parseColor("#0F3D62")
-    private val blue = Color.parseColor("#1B6CA8")
-    private val navy = Color.parseColor("#1F4E79")
-    private val green = Color.parseColor("#2E7D32")
-    private val red = Color.parseColor("#C62828")
-    private val grey = Color.parseColor("#6B7280")
-    private val dark = Color.parseColor("#111827")
-    private val pageBg = Color.parseColor("#F3F5F9")
-    private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-    private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
-    private val DAY = 86400000L
+class MainActivity : BaseActivity() {
 
     private val avatarColors = intArrayOf(
         Color.parseColor("#1B6CA8"), Color.parseColor("#2E7D32"),
@@ -61,10 +49,10 @@ class MainActivity : AppCompatActivity() {
     private val repeatShort = arrayOf("One time", "Monthly", "Quarterly", "Half-yearly", "Yearly")
     private val repeatMonths = intArrayOf(0, 1, 3, 6, 12)
 
-    private val brokerPresets = arrayOf("IndiaBonds", "Wintwealth")
-    private val brokerLabels = arrayOf("Select broker", "IndiaBonds", "Wintwealth", "Other (type name)")
+    private val brokerPresets = arrayOf("IndiaBonds", "Wintwealth", "GoldenPi", "Federal Bank FD")
+    private var brokerNames: List<String> = emptyList()
     private var brokerFilter = "ALL"      // ALL, NONE (not set) or a broker name
-    private var monthlyView = false
+    private var viewMode = 0          // 0 credits, 1 monthly, 2 charts
     private val expandedMonths = HashSet<Int>()
     private var monthsInitDone = false
 
@@ -99,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var filterBox: LinearLayout
     private lateinit var tabCredits: TextView
     private lateinit var tabMonthly: TextView
+    private lateinit var tabCharts: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,100 +101,6 @@ class MainActivity : AppCompatActivity() {
         updateAddButton()
         updateGreeting()
         showList()
-    }
-
-    // ---------- small helpers ----------
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    private fun rounded(fill: Int, radius: Int, stroke: Int? = null): GradientDrawable {
-        val g = GradientDrawable()
-        g.setColor(fill)
-        g.cornerRadius = dp(radius).toFloat()
-        if (stroke != null) g.setStroke(dp(1), stroke)
-        return g
-    }
-
-    private fun circle(color: Int): GradientDrawable {
-        val g = GradientDrawable()
-        g.shape = GradientDrawable.OVAL
-        g.setColor(color)
-        return g
-    }
-
-    private fun LinearLayout.addGap(view: View, top: Int) {
-        val p = LinearLayout.LayoutParams(MATCH, WRAP)
-        p.topMargin = dp(top)
-        addView(view, p)
-    }
-
-    private fun label(text: String, size: Float, color: Int, bold: Boolean): TextView {
-        val t = TextView(this)
-        t.text = text
-        t.textSize = size
-        t.setTextColor(color)
-        if (bold) t.setTypeface(null, Typeface.BOLD)
-        return t
-    }
-
-    private fun chip(text: String, fg: Int, bg: Int): TextView {
-        val t = label(text, 12f, fg, true)
-        t.background = rounded(bg, 20)
-        t.setPadding(dp(10), dp(4), dp(10), dp(4))
-        return t
-    }
-
-    private fun styledEdit(hintText: String, type: Int): EditText {
-        val e = EditText(this)
-        e.hint = hintText
-        e.inputType = type
-        e.textSize = 16f
-        e.setTextColor(dark)
-        e.setHintTextColor(grey)
-        e.background = rounded(Color.parseColor("#F9FAFB"), 12, Color.parseColor("#D1D5DB"))
-        e.setPadding(dp(14), dp(12), dp(14), dp(12))
-        return e
-    }
-
-    private fun styledButton(text: String, primary: Boolean, size: Float = 16f): Button {
-        val b = Button(this)
-        b.text = text
-        b.isAllCaps = false
-        b.textSize = size
-        if (primary) {
-            val g = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(navyDark, blue)
-            )
-            g.cornerRadius = dp(14).toFloat()
-            b.background = g
-            b.setTextColor(Color.WHITE)
-        } else {
-            b.background = rounded(Color.WHITE, 14, navy)
-            b.setTextColor(navy)
-        }
-        return b
-    }
-
-    private fun money(v: Double): String {
-        val nf = NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IN"))
-        nf.maximumFractionDigits = 2
-        return "₹" + nf.format(v)
-    }
-
-    private fun moneyText(raw: String): String {
-        val v = raw.replace(",", "").toDoubleOrNull()
-        return if (v == null) "₹$raw" else money(v)
-    }
-
-    private fun statTile(title: String): Pair<LinearLayout, TextView> {
-        val tile = LinearLayout(this)
-        tile.orientation = LinearLayout.VERTICAL
-        tile.background = rounded(Color.argb(45, 255, 255, 255), 16)
-        tile.setPadding(dp(12), dp(8), dp(12), dp(8))
-        tile.addView(label(title, 12f, Color.parseColor("#CCE0F5"), false))
-        val value = label("₹0", 18f, Color.WHITE, true)
-        tile.addView(value)
-        return Pair(tile, value)
     }
 
     private fun updateAddButton() {
@@ -238,7 +133,7 @@ class MainActivity : AppCompatActivity() {
         etAmount.text.clear()
         btnDate.text = "Pick credit date"
         spRepeat.setSelection(0)
-        spBroker.setSelection(0)
+        refreshBrokerSpinner("")
         etBroker.text.clear()
         etBroker.visibility = View.GONE
         etPrincipal.text.clear()
@@ -249,6 +144,38 @@ class MainActivity : AppCompatActivity() {
         btnUntil.text = "No end date"
         formTitle.text = "New interest credit"
         btnSave.text = "Save and set reminder"
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::listBox.isInitialized) showList()
+    }
+
+    // every broker the user can pick: presets + ones typed earlier + ones already in the data
+    private fun computeBrokerNames(): List<String> {
+        val out = ArrayList<String>()
+        fun add(n: String) {
+            val c = n.trim()
+            if (c.isNotEmpty() && out.none { it.equals(c, ignoreCase = true) }) out.add(c)
+        }
+        for (p in brokerPresets) add(p)
+        for (n in AppPrefs.names(this, "brokers")) add(n)
+        val arr = Store.load(this)
+        for (i in 0 until arr.length()) add(Store.brokerOf(arr.getJSONObject(i)))
+        return out
+    }
+
+    private fun refreshBrokerSpinner(selected: String) {
+        brokerNames = computeBrokerNames()
+        val labels = ArrayList<String>()
+        labels.add("Select broker")
+        labels.addAll(brokerNames)
+        labels.add("Other (type new name)")
+        spBroker.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+        val idx = brokerNames.indexOfFirst { it.equals(selected, ignoreCase = true) }
+        spBroker.setSelection(
+            if (selected.isEmpty()) 0 else if (idx >= 0) idx + 1 else brokerNames.size + 1
+        )
     }
 
     // ---------- screen ----------
@@ -265,7 +192,7 @@ class MainActivity : AppCompatActivity() {
         hg.cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
         header.background = hg
         header.setPadding(dp(20), dp(18), dp(20), dp(20))
-        header.addView(label("Interest Diary", 26f, Color.WHITE, true))
+        addTitleAndNav(header, "Interest Diary", 0)
         tvGreeting = label("", 14f, Color.parseColor("#CCE0F5"), false)
         tvGreeting.setPadding(0, dp(2), 0, dp(2))
         tvGreeting.setOnClickListener { askName() }
@@ -344,16 +271,14 @@ class MainActivity : AppCompatActivity() {
         form.addGap(etNote, 10)
         form.addGap(label("Broker / platform", 13f, grey, false), 12)
         spBroker = Spinner(this)
-        spBroker.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item, brokerLabels
-        )
         form.addGap(spBroker, 2)
+        refreshBrokerSpinner("")
         etBroker = styledEdit("Broker name", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
         form.addGap(etBroker, 6)
         etBroker.visibility = View.GONE
         spBroker.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                etBroker.visibility = if (pos == 3) View.VISIBLE else View.GONE
+                etBroker.visibility = if (pos == brokerNames.size + 1) View.VISIBLE else View.GONE
             }
 
             override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -448,15 +373,18 @@ class MainActivity : AppCompatActivity() {
         tabs.orientation = LinearLayout.HORIZONTAL
         tabCredits = label("Credits", 14f, Color.WHITE, true)
         tabMonthly = label("Monthly", 14f, navy, true)
-        for (t in listOf(tabCredits, tabMonthly)) {
+        tabCharts = label("Charts", 14f, navy, true)
+        for (t in listOf(tabCredits, tabMonthly, tabCharts)) {
             t.gravity = Gravity.CENTER
             t.setPadding(dp(8), dp(10), dp(8), dp(10))
         }
         tabs.addView(tabCredits, LinearLayout.LayoutParams(0, WRAP, 1f))
         tabs.addView(tabMonthly, LinearLayout.LayoutParams(0, WRAP, 1f))
+        tabs.addView(tabCharts, LinearLayout.LayoutParams(0, WRAP, 1f))
         content.addGap(tabs, 10)
-        tabCredits.setOnClickListener { monthlyView = false; showList() }
-        tabMonthly.setOnClickListener { monthlyView = true; showList() }
+        tabCredits.setOnClickListener { viewMode = 0; showList() }
+        tabMonthly.setOnClickListener { viewMode = 1; showList() }
+        tabCharts.setOnClickListener { viewMode = 2; showList() }
         listBox = LinearLayout(this)
         listBox.orientation = LinearLayout.VERTICAL
         content.addGap(listBox, 8)
@@ -503,14 +431,19 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val sel = spBroker.selectedItemPosition
-        val broker = when (sel) {
-            0 -> ""
-            1, 2 -> brokerPresets[sel - 1]
+        var broker = when {
+            sel == 0 -> ""
+            sel <= brokerNames.size -> brokerNames[sel - 1]
             else -> etBroker.text.toString().trim()
         }
-        if (sel == 3 && broker.isEmpty()) {
+        if (sel > brokerNames.size && broker.isEmpty()) {
             Toast.makeText(this, "Type the broker name", Toast.LENGTH_SHORT).show()
             return
+        }
+        if (broker.isNotEmpty()) {
+            // a newly typed broker joins the dropdown for next time
+            broker = brokerNames.firstOrNull { it.equals(broker, ignoreCase = true) } ?: broker
+            AppPrefs.addName(this, "brokers", broker)
         }
         val scheduled = (0 until formPrin.length()).sumOf {
             formPrin.getJSONObject(it).optString("amt").replace(",", "").toDoubleOrNull() ?: 0.0
@@ -587,17 +520,7 @@ class MainActivity : AppCompatActivity() {
         etPrincipal.setText(Store.principalOf(o))
         formPrin = JSONArray(Store.prinList(o).toString())
         renderFormPrin()
-        val b = Store.brokerOf(o)
-        val pi = brokerPresets.indexOf(b)
-        when {
-            b.isEmpty() -> spBroker.setSelection(0)
-            pi >= 0 -> spBroker.setSelection(pi + 1)
-            else -> {
-                spBroker.setSelection(3)
-                etBroker.setText(b)
-                etBroker.visibility = View.VISIBLE
-            }
-        }
+        refreshBrokerSpinner(Store.brokerOf(o))
         pickedMillis = Store.anchorOf(o)
         val c = Calendar.getInstance()
         c.timeInMillis = pickedMillis
@@ -665,10 +588,6 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Cancel", null)
             .show()
     }
-
-    private fun trimNum(v: Double): String =
-        if (Math.abs(v - Math.round(v)) < 0.005) Math.round(v).toString()
-        else String.format(Locale.US, "%.2f", v)
 
     private fun sortedPrin(l: JSONArray): JSONArray {
         val items = (0 until l.length()).map { l.getJSONObject(it) }.sortedBy { it.optLong("date") }
@@ -978,12 +897,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildFilterChips(all: List<JSONObject>) {
         filterBox.removeAllViews()
         // IndiaBonds and Wintwealth are always there, other brokers appear when used
-        val names = ArrayList<String>()
-        for (p in brokerPresets) names.add(p)
-        for (o in all) {
-            val b = Store.brokerOf(o)
-            if (b.isNotEmpty() && names.none { it.equals(b, ignoreCase = true) }) names.add(b)
-        }
+        val names = ArrayList<String>(computeBrokerNames())
         val hasNone = all.any { Store.brokerOf(it).isEmpty() }
         if (brokerFilter != "ALL" && !(brokerFilter == "NONE" && hasNone) &&
             names.none { it.equals(brokerFilter, ignoreCase = true) }
@@ -1008,12 +922,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun styleTabs() {
-        val on = rounded(navy, 12)
-        val off = rounded(Color.WHITE, 12, navy)
-        tabCredits.background = if (monthlyView) off else on
-        tabCredits.setTextColor(if (monthlyView) navy else Color.WHITE)
-        tabMonthly.background = if (monthlyView) on else off
-        tabMonthly.setTextColor(if (monthlyView) Color.WHITE else navy)
+        val all = listOf(tabCredits, tabMonthly, tabCharts)
+        for (i in all.indices) {
+            val on = i == viewMode
+            all[i].background = if (on) rounded(navy, 12) else rounded(Color.WHITE, 12, navy)
+            all[i].setTextColor(if (on) Color.WHITE else navy)
+        }
     }
 
     private fun showList() {
@@ -1048,8 +962,12 @@ class MainActivity : AppCompatActivity() {
             listBox.addView(label("No credits for this broker.", 15f, grey, false))
             return
         }
-        if (monthlyView) {
+        if (viewMode == 1) {
             showMonthly(items, now)
+            return
+        }
+        if (viewMode == 2) {
+            showCharts(items, all, now)
             return
         }
 
@@ -1071,6 +989,122 @@ class MainActivity : AppCompatActivity() {
             listBox.addGap(label("Completed", 15f, grey, true), 16)
             for (row in done) addCard(row.first, -1L, -1L, startToday)
         }
+    }
+
+    // ---------- charts ----------
+
+    private fun chartCard(title: String, sub: String, v: View): LinearLayout {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = rounded(Color.WHITE, 18)
+        card.elevation = dp(2).toFloat()
+        card.setPadding(dp(14), dp(12), dp(14), dp(12))
+        card.addView(label(title, 16f, dark, true))
+        if (sub.isNotEmpty()) card.addView(label(sub, 12f, grey, false))
+        card.addGap(v, 10)
+        return card
+    }
+
+    private fun showCharts(items: List<JSONObject>, all: List<JSONObject>, now: Long) {
+        // 1) principal invested by broker (all brokers, ignores the filter)
+        val byBroker = LinkedHashMap<String, Double>()
+        for (o in all) {
+            val p = Store.principalNum(o)
+            if (p > 0) {
+                val b = Store.brokerOf(o).ifEmpty { "Not set" }
+                byBroker[b] = (byBroker[b] ?: 0.0) + p
+            }
+        }
+        val invested = all.sumOf { Store.principalNum(it) }
+        val returned = all.sumOf { Store.prinAmtOf(it) }
+        val toCome = all.sumOf { Math.max(0.0, Store.prinScheduled(it) - Store.prinAmtOf(it)) }
+        val sorted = byBroker.entries.sortedByDescending { it.value }
+        val hb = HBarChartView(this)
+        hb.labels = sorted.map { it.key }
+        hb.values = sorted.map { it.value }.toDoubleArray()
+        if (sorted.isEmpty()) {
+            listBox.addGap(
+                chartCard("Principal invested", "Add the principal amount to a credit to see it here.",
+                    label("No principal entered yet.", 13f, grey, false)), 4
+            )
+        } else {
+            listBox.addGap(
+                chartCard(
+                    "Principal invested by broker",
+                    "Total " + money(invested) + "  •  returned " + money(returned) +
+                        "  •  to come " + money(toCome),
+                    hb
+                ), 4
+            )
+        }
+
+        // 2) interest, next 12 months   3) principal returns, next 12 months
+        val curKey = monthKey(now)
+        val first = Calendar.getInstance()
+        first.timeInMillis = Store.startOfDay(now)
+        first.set(Calendar.DAY_OF_MONTH, 1)
+        val firstMs = first.timeInMillis
+        val last = Calendar.getInstance()
+        last.timeInMillis = firstMs
+        last.add(Calendar.MONTH, 12)
+        val lastMs = last.timeInMillis - 1
+        val names = ArrayList<String>()
+        val mf = SimpleDateFormat("MMM", Locale.US)
+        val cc = Calendar.getInstance()
+        cc.timeInMillis = firstMs
+        for (k in 0 until 12) {
+            names.add(mf.format(cc.time))
+            cc.add(Calendar.MONTH, 1)
+        }
+        val ia = DoubleArray(12)
+        val ib = DoubleArray(12)
+        val pa = DoubleArray(12)
+        val pb = DoubleArray(12)
+        for (o in items) {
+            for (t in Store.occurrencesBetween(o, firstMs, lastMs)) {
+                val idx = monthKey(t) - curKey
+                if (idx !in 0..11) continue
+                if (Store.isPaid(o, t)) ia[idx] += Store.paidAmount(o, t)
+                else ib[idx] += o.optString("amount").replace(",", "").toDoubleOrNull() ?: 0.0
+            }
+            val pl = Store.prinList(o)
+            for (k in 0 until pl.length()) {
+                val e = pl.getJSONObject(k)
+                val got = e.optLong("got", 0L)
+                val amt = e.optString("amt").replace(",", "").toDoubleOrNull() ?: 0.0
+                val at = if (got > 0) got else Math.max(e.optLong("date"), firstMs)   // overdue shows this month
+                val idx = monthKey(at) - curKey
+                if (idx !in 0..11) continue
+                if (got > 0) pa[idx] += amt else pb[idx] += amt
+            }
+        }
+        val bar1 = BarChartView(this)
+        bar1.labels = names
+        bar1.a = ia
+        bar1.b = ib
+        bar1.colorA = green
+        bar1.colorB = blue
+        listBox.addGap(
+            chartCard(
+                "Interest - next 12 months",
+                "Expected " + money(ia.sum() + ib.sum()) + "  (green = received, blue = still to come)",
+                bar1
+            ), 12
+        )
+        val bar2 = BarChartView(this)
+        bar2.labels = names
+        bar2.a = pa
+        bar2.b = pb
+        bar2.colorA = green
+        bar2.colorB = purple
+        listBox.addGap(
+            chartCard(
+                "Principal returns - next 12 months",
+                "Green = received, purple = upcoming (overdue shows in this month)",
+                bar2
+            ), 12
+        )
+        listBox.addGap(label("Interest and principal charts follow the broker filter above.", 11f, grey, false), 8)
     }
 
     // ---------- monthly view ----------
@@ -1223,14 +1257,6 @@ class MainActivity : AppCompatActivity() {
             card.addGap(label("Tap a row to mark it received, or undo (principal rows open the principal list).", 11f, grey, false), 8)
         }
         listBox.addGap(card, 10)
-    }
-
-    private fun actionLabel(text: String, color: Int, onClick: () -> Unit): TextView {
-        val t = label(text, 14f, color, true)
-        t.gravity = Gravity.CENTER
-        t.setPadding(dp(4), dp(10), dp(4), dp(6))
-        t.setOnClickListener { onClick() }
-        return t
     }
 
     private fun addCard(o: JSONObject, due: Long, prinNext: Long, startToday: Long) {
