@@ -160,7 +160,7 @@ After that, updates install in place.
 
 ```
 BondReminder/
-├── build.gradle.kts            Gradle plugins (AGP 8.5.2, Kotlin 1.9.24)
+├── build.gradle.kts            Gradle plugins (versions pinned in settings.gradle.kts: AGP 8.5.2, Kotlin 1.9.24)
 ├── settings.gradle.kts
 ├── gradle.properties
 ├── debug.keystore              signing key, keep it in the repo
