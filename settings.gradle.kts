@@ -24,4 +24,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "BondReminder"
+// Use a dedicated root build file so a stale/old root build.gradle.kts in the repo can never turn the root into an app module
+rootProject.buildFileName = "root-plugins.gradle.kts"
 include(":app")
