@@ -21,6 +21,15 @@ object Store {
 
     class Match(val id: Int, val due: Long, val text: String)
 
+    val BROKER_PRESETS = arrayOf("IndiaBonds", "Wintwealth", "GoldenPi", "Federal Bank FD")
+
+    // "FederalBankFD", "Federal Bank FD" and "federal bank fd" are the same broker
+    fun norm(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+
+    fun tdsDone(o: JSONObject): Boolean = o.optString("tds", "") == "Y"
+    fun tdsRemindOf(o: JSONObject): Long = o.optLong("tdsRemind", 0L)
+    fun tdsToOf(o: JSONObject): String = o.optString("tdsTo", "").trim()
+
     private val amountRegex =
         Regex("(?i)(?:rs\\.?|inr|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)")
     private val crRegex = Regex("(?i)\\bcr\\b")
@@ -213,6 +222,19 @@ object Store {
                 changed = true
             }
         }
+        // one spelling per broker (presets win), so charts and filters add up
+        val canon = HashMap<String, String>()
+        for (b in BROKER_PRESETS) canon[norm(b)] = b
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val b = brokerOf(o)
+            if (b.isEmpty()) continue
+            val c = canon.getOrPut(norm(b)) { b }
+            if (c != o.optString("broker")) {
+                o.put("broker", c)
+                changed = true
+            }
+        }
         if (changed) save(ctx, arr)
     }
 
@@ -255,6 +277,20 @@ object Store {
         m.put(t.toString(), o.optString("amount"))
         o.put("paidAmt", m)
     }
+
+    // interest changes month to month, so the amount actually received can be given
+    fun markPaidAmt(o: JSONObject, t: Long, amount: String) {
+        markPaid(o, t)
+        if (amount.isNotEmpty()) {
+            val m = o.optJSONObject("paidAmt") ?: JSONObject()
+            m.put(t.toString(), amount)
+            o.put("paidAmt", m)
+        }
+    }
+
+    // closed = no more interest to come and no principal still to come
+    fun isClosed(o: JSONObject, now: Long): Boolean =
+        currentDue(o, startOfDay(now) - 30 * DAY) <= 0L && nextPrinDate(o) < 0L
 
     fun unmarkPaid(o: JSONObject, t: Long) {
         val p = o.optJSONArray("paid") ?: return
@@ -335,6 +371,7 @@ object Store {
         }
         consider(currentDue(o, from))
         consider(nextPrinDate(o))
+        if (!tdsDone(o)) consider(tdsRemindOf(o))
         return best
     }
 

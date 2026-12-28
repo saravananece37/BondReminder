@@ -23,7 +23,7 @@ android {
         // always higher than the previously installed build, so Android updates in place
         // and keeps your saved data (never uninstall; same package name + same debug.keystore)
         versionCode = (System.currentTimeMillis() / 60000L).toInt()
-        versionName = "6.0"
+        versionName = "6.1"
     }
     buildTypes {
         getByName("release") {

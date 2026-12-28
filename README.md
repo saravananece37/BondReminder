@@ -4,7 +4,7 @@ An Android app with two diaries: **Interest Diary** tracks interest credits and 
 
 - **GitHub repo:** https://github.com/saravananece37/BondReminder
 - **Package name:** `com.bondreminder`
-- **Current version:** 6.0 (delivered as `MoneyDiary_v8.zip`)
+- **Current version:** 6.1 (delivered as `MoneyDiary_v9.zip`)
 - **Platform:** Android 8.0+ (minSdk 26), built with Kotlin and Gradle, no extra libraries beyond AndroidX
 - **Tested on:** Oppo K12 (ColorOS)
 
@@ -95,6 +95,17 @@ Not added as a separate diary because there is only one income. A single "monthl
 
 ---
 
+## 1B. New in version 6.1
+
+- **Broker names merged.** `FederalBankFD`, `FederalBankFd` and "Federal Bank FD" are one broker. On first start the app renames the spelling on existing credits (nothing else is changed), so filters and charts add up.
+- **Completed tab.** A credit with no interest and no principal left moves out of the active list into **Completed**. Tap it to see every interest and principal entry that was received. Tap a row to undo it (the credit becomes active again).
+- **Charts show only what is active.** "Principal still invested" excludes returned money; the principal chart shows only what is still to come.
+- **One-tap principal.** When a return date has arrived, the card shows **✓ Principal received**. It asks for the amount (pre-filled) and the date (today by default, never a future date).
+- **Interest varies each month.** "Mark paid" now asks the amount actually received (pre-filled with the usual amount). Totals use what you enter.
+- **TDS per credit.** Checkbox "TDS form submitted", the email id or website to submit to (tap it on the card to open the mail app or browser), and an optional reminder date. The reminder comes at 8 PM on that date and every evening until you tick TDS submitted. The card shows "TDS ✓" or "TDS pending" and has a quick "TDS: done" button.
+
+---
+
 ## 2. Screens, quick tour
 
 1. **Header:** name greeting (tap to set your name) and four total tiles.
@@ -133,7 +144,7 @@ Also allow Auto-start and "Unrestricted" battery for the app so the 8 PM alarm i
 ## 4. Build and update steps
 
 ### Build (GitHub)
-1. Unzip `MoneyDiary_v8.zip`.
+1. Unzip `MoneyDiary_v9.zip`.
 2. Upload / commit all files to https://github.com/saravananece37/BondReminder, **including `debug.keystore`**.
 3. Keep your existing GitHub Actions workflow file (it was not changed by the updates).
 4. Run the build and download the APK.
@@ -165,7 +176,7 @@ BondReminder/
 ├── gradle.properties
 ├── debug.keystore              signing key, keep it in the repo
 └── app/
-    ├── build.gradle.kts        versionName 6.0, auto versionCode, signing
+    ├── build.gradle.kts        versionName 6.1, auto versionCode, signing
     └── src/main/
         ├── AndroidManifest.xml permissions + receivers
         ├── res/ ...            theme, icon
@@ -199,6 +210,7 @@ All newer fields are optional, so data from older versions loads without changes
 | 5.0 / v6 | 8 PM alarms with SMS-first check; no marking future dates; monthly expandable view; "received so far" tile; principal returned; broker filter; in-place updates with auto version number; alarms reset after update; "Open app settings" help for SMS permission |
 | 5.1 / v7 | Reminder repeats every evening until marked; principal with multiple return dates, each with reminders and SMS matching; Paste SMS removed; Check SMS shows a result pop-up |
 | 6.0 / v8 | App renamed Money Diary; app lock; Charts tab; GoldenPi and Federal Bank FD plus user-added brokers in the dropdown; Debit Diary with reminders, filters, monthly view and charts; optional monthly income glance. Package name unchanged, so it updates over the old app |
+| 6.1 / v9 | Broker names merged; Completed tab with full history; charts show only active money; one-tap principal received; amount asked when marking interest; TDS fields and reminder |
 
 ---
 

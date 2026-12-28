@@ -56,11 +56,21 @@ class ReminderReceiver : BroadcastReceiver() {
             if (late > 0) overdue = true
             lines.add("Principal ₹" + e.optString("amt") + lateText(late))
         }
+        val hasMoney = lines.isNotEmpty()
+        val tr = Store.tdsRemindOf(item)
+        if (tr > 0L && !Store.tdsDone(item) && Store.startOfDay(tr) <= today0) {
+            val to = Store.tdsToOf(item)
+            lines.add("Submit TDS form" + (if (to.isNotEmpty()) " to $to" else ""))
+        }
         if (lines.isNotEmpty()) {
+            val title = when {
+                !hasMoney -> "TDS form reminder - " + item.optString("person")
+                overdue -> "Not received yet - " + item.optString("person")
+                else -> "Credit due today"
+            }
             notify(
-                context, nm, id,
-                if (overdue) "Not received yet - " + item.optString("person") else "Credit due today",
-                item.optString("person") + ": " + lines.joinToString("; ") + " (tap to mark)"
+                context, nm, id, title,
+                item.optString("person") + ": " + lines.joinToString("; ") + " (tap to open)"
             )
         }
 
