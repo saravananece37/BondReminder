@@ -1,5 +1,7 @@
 # Money Diary (Interest Diary + Debit Diary)
 
+> **Google Play release (6.2):** follow [PLAY_STORE_STEPS.md](PLAY_STORE_STEPS.md). It replaces the build and install steps below. Target is Android 16 (API 36); two variants, `sms` and `nosms`.
+
 An Android app with two diaries: **Interest Diary** tracks interest credits and principal returns from bonds (IndiaBonds, Wintwealth, GoldenPi, Federal Bank FD ...) and marks them received by reading bank SMS; **Debit Diary** tracks bills and payments (RD, EB bill, broadband, mobile recharge, rent, chit fund, CC bill ...). Both remind you at 8 PM.
 
 - **GitHub repo:** https://github.com/saravananece37/BondReminder

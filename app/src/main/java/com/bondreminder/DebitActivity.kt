@@ -285,6 +285,7 @@ class DebitActivity : BaseActivity() {
         content.addGap(listBox, 8)
 
         setContentView(root)
+        applyInsets(root, header)
 
         btnAdd.setOnClickListener {
             if (form.visibility == View.VISIBLE) {

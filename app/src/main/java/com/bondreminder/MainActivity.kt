@@ -264,6 +264,7 @@ class MainActivity : BaseActivity() {
             lp.marginEnd = dp(2)
             tools.addView(b, lp)
         }
+        if (!BuildConfig.SMS_ENABLED) bSms.visibility = View.GONE
         content.addGap(tools, 8)
 
         // form card
@@ -428,6 +429,7 @@ class MainActivity : BaseActivity() {
         content.addGap(listBox, 8)
 
         setContentView(root)
+        applyInsets(root, header)
 
         btnAdd.setOnClickListener {
             if (form.visibility == View.VISIBLE) {
@@ -900,12 +902,36 @@ class MainActivity : BaseActivity() {
 
     private fun checkSms() {
         if (!Store.hasSmsPermission(this)) {
-            requestPermissions(
-                arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS), 2
-            )
+            showSmsDisclosure()
             return
         }
         scanSms()
+    }
+
+    // Google Play "prominent disclosure": say what is read and why, and get a clear yes,
+    // before Android's own permission prompt appears.
+    private fun showSmsDisclosure() {
+        AlertDialog.Builder(this)
+            .setTitle("Allow Money Diary to read bank SMS?")
+            .setMessage(
+                "Money Diary reads your SMS messages, including new messages as they arrive " +
+                    "and while the app is closed, to find bank credit alerts and mark your " +
+                    "interest and principal as received.\n\n" +
+                    "Messages are checked on this phone only. They are not uploaded, shared " +
+                    "or sold. The app keeps only the bank's sender name and the date of a " +
+                    "matching credit.\n\n" +
+                    "You can say no and mark credits by hand."
+            )
+            .setPositiveButton("I agree") { _, _ ->
+                requestPermissions(
+                    arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS), 2
+                )
+            }
+            .setNegativeButton("No thanks", null)
+            .setNeutralButton("Privacy policy") { _, _ ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_URL)))
+            }
+            .show()
     }
 
     override fun onRequestPermissionsResult(
@@ -923,13 +949,11 @@ class MainActivity : BaseActivity() {
 
     private fun showSmsBlockedDialog() {
         AlertDialog.Builder(this)
-            .setTitle("SMS access is blocked by Android")
+            .setTitle("SMS permission is off")
             .setMessage(
-                "Apps installed from an APK file get SMS permission blocked.\n\n" +
-                    "1. Tap 'Open app settings'\n" +
-                    "2. Tap the three dots (top right) > Allow restricted settings\n" +
-                    "3. Permissions > SMS > Allow\n\n" +
-                    "Then tap 'Check SMS' again."
+                "You can still mark credits by hand.\n\n" +
+                    "To use Check SMS: tap 'Open app settings', then " +
+                    "Permissions > SMS > Allow."
             )
             .setPositiveButton("Open app settings") { _, _ ->
                 startActivity(

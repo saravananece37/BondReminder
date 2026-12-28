@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -19,6 +20,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import java.text.NumberFormat
 import java.util.Locale
@@ -71,6 +75,27 @@ open class BaseActivity : AppCompatActivity() {
     // ---------- small helpers ----------
 
     protected fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    // Android 15+ draws apps behind the status and navigation bars. Keep the header text
+    // below the status bar, and the page above the navigation bar and keyboard.
+    protected fun applyInsets(root: View, header: View) {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.isAppearanceLightStatusBars = false
+        bars.isAppearanceLightNavigationBars = true
+        val top = header.paddingTop
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val s = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            header.setPadding(header.paddingLeft, top + s.top, header.paddingRight, header.paddingBottom)
+            v.setPadding(s.left, 0, s.right, s.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(root)
+    }
 
     protected fun rounded(fill: Int, radius: Int, stroke: Int? = null): GradientDrawable {
         val g = GradientDrawable()
@@ -240,6 +265,15 @@ open class BaseActivity : AppCompatActivity() {
                 12f, grey, false
             ), 6
         )
+
+        val policy = actionLabel("Privacy policy", navy) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_URL)))
+            } catch (e: Exception) {
+                Toast.makeText(this, BuildConfig.PRIVACY_URL, Toast.LENGTH_LONG).show()
+            }
+        }
+        box.addGap(policy, 8)
 
         AlertDialog.Builder(this)
             .setTitle("Settings")

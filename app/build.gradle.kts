@@ -5,9 +5,38 @@ plugins {
 
 android {
     namespace = "com.bondreminder"
-    compileSdk = 34
+    compileSdk = 36
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    // "sms"   : full app, reads bank SMS (needs Google's SMS permission approval)
+    // "nosms" : same app without SMS, for use if Google rejects that approval
+    flavorDimensions += "features"
+    productFlavors {
+        create("sms") {
+            dimension = "features"
+            isDefault = true
+            buildConfigField("boolean", "SMS_ENABLED", "true")
+        }
+        create("nosms") {
+            dimension = "features"
+            buildConfigField("boolean", "SMS_ENABLED", "false")
+        }
+    }
 
     signingConfigs {
+        // Play upload key. Comes from GitHub secrets, never stored in the repository.
+        create("upload") {
+            val path = System.getenv("UPLOAD_KEYSTORE_PATH")
+            if (path != null) {
+                storeFile = file(path)
+                storePassword = System.getenv("UPLOAD_KEYSTORE_PASSWORD")
+                keyAlias = "upload"
+                keyPassword = System.getenv("UPLOAD_KEYSTORE_PASSWORD")
+            }
+        }
         getByName("debug") {
             storeFile = rootProject.file("debug.keystore")
             storePassword = "android"
@@ -19,15 +48,21 @@ android {
     defaultConfig {
         applicationId = "com.bondreminder"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         // always higher than the previously installed build, so Android updates in place
         // and keeps your saved data (never uninstall; same package name + same debug.keystore)
         versionCode = (System.currentTimeMillis() / 60000L).toInt()
-        versionName = "6.1"
+        versionName = "6.2"
+
+        // Web address of the privacy policy. Must be the same as the one typed in Play Console.
+        buildConfigField(
+            "String", "PRIVACY_URL",
+            "\"https://saravananece37.github.io/BondReminder/privacy-policy.html\""
+        )
     }
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("upload")
         }
     }
     compileOptions {

@@ -1,0 +1,4 @@
+*.jks
+UPLOAD_KEYSTORE_*
+build/
+.gradle/

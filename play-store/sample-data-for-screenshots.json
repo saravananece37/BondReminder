@@ -1,0 +1,81 @@
+[
+ {
+  "id": 900001,
+  "person": "Sample Bond A",
+  "note": "Sample data",
+  "amount": "850",
+  "broker": "Demo Broker A",
+  "principal": "100000",
+  "anchor": 1791171000000,
+  "repeat": 1,
+  "until": 0,
+  "paid": [
+   1791171000000,
+   1793849400000,
+   1796441400000
+  ],
+  "paidAmt": {
+   "1791171000000": "850",
+   "1793849400000": "850",
+   "1796441400000": "850"
+  },
+  "prin": [
+   {
+    "date": 1806895800000,
+    "amt": "50000",
+    "got": 0
+   },
+   {
+    "date": 1822707000000,
+    "amt": "50000",
+    "got": 0
+   }
+  ]
+ },
+ {
+  "id": 900002,
+  "person": "Sample Bond B",
+  "note": "Sample data",
+  "amount": "2400",
+  "broker": "Demo Broker B",
+  "principal": "100000",
+  "anchor": 1784345400000,
+  "repeat": 3,
+  "until": 0,
+  "paid": [
+   1784345400000,
+   1792294200000
+  ],
+  "paidAmt": {
+   "1784345400000": "2400",
+   "1792294200000": "2400"
+  },
+  "prin": [
+   {
+    "date": 1831779000000,
+    "amt": "100000",
+    "got": 0
+   }
+  ]
+ },
+ {
+  "id": 900003,
+  "person": "Sample Deposit C",
+  "note": "Sample data",
+  "amount": "3600",
+  "broker": "Demo Bank",
+  "principal": "100000",
+  "anchor": 1799724600000,
+  "repeat": 6,
+  "until": 0,
+  "paid": [],
+  "paidAmt": {},
+  "prin": [
+   {
+    "date": 1862883000000,
+    "amt": "100000",
+    "got": 0
+   }
+  ]
+ }
+]

@@ -5,13 +5,13 @@ pluginManagement {
         gradlePluginPortal()
     }
     plugins {
-        id("com.android.application") version "8.5.2"
-        id("org.jetbrains.kotlin.android") version "1.9.24"
+        id("com.android.application") version "8.10.1"
+        id("org.jetbrains.kotlin.android") version "2.0.21"
     }
     resolutionStrategy {
         eachPlugin {
             if (requested.id.id == "com.android.application") {
-                useModule("com.android.tools.build:gradle:8.5.2")
+                useModule("com.android.tools.build:gradle:8.10.1")
             }
         }
     }
